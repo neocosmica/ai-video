@@ -322,6 +322,7 @@ function leaveProjectForSetup(reason) {
     if (picker) picker.hidden = false;
     return false;
   }
+  stopProjectMedia();
   state.project = "";
   state.selectedTaskId = null;
   state.shotSb = null;
@@ -1200,6 +1201,31 @@ async function openProject(name, path, { autoSelectRunning = true } = {}) {
   else showTaskDetailIdle();
 }
 
+function stopProjectMedia() {
+  const final = $("#final-player");
+  if (final) {
+    try { final.pause(); } catch {}
+  }
+  const bgm = $("#music-player");
+  if (bgm) {
+    try { bgm.pause(); } catch {}
+    const playBtn = $("#music-play");
+    if (playBtn) playBtn.textContent = "▶";
+  }
+  pauseOtherShotAudio(null);
+  $$("#shots-grid .shot-clip").forEach((video) => {
+    try {
+      video.pause();
+      video.currentTime = 0;
+    } catch {}
+    const preview = video.closest(".shot-preview");
+    if (preview) {
+      preview._pinPlay = false;
+      preview.classList.remove("is-hover");
+    }
+  });
+}
+
 function backToProjects() {
   const running = findRunningProject();
   if (running) {
@@ -1207,6 +1233,7 @@ function backToProjects() {
     if (state.project !== running.name) ensureLockedOnGeneratingProject();
     return;
   }
+  stopProjectMedia();
   state.project = "";
   state.selectedTaskId = null;
   state.shotSb = null;
