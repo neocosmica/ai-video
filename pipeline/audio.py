@@ -18,11 +18,9 @@ from pipeline.voices import (
     VOICE_MODE_DESIGN,
     VOICE_MODE_PRESET,
     default_music_prompt,
-    default_voice_design,
     emotion_instruct,
     infer_gender,
-    pick_voice,
-    voice_mode,
+    normalize_cast_voice,
 )
 
 
@@ -48,23 +46,28 @@ def _speaker_profile(shot: dict, characters: dict[str, dict], out: Path | None =
     speaker = str(shot.get("speaker") or "").strip()
     char = characters.get(speaker) or {}
     gender = infer_gender(char.get("appearance", ""), char.get("gender") or shot.get("gender"))
-    voice = pick_voice(gender, char.get("voice") or shot.get("voice"), char.get("appearance", ""))
-    mode = voice_mode({**char, "voice": voice})
+    appearance = str(char.get("appearance") or "")
+    merged = {
+        **char,
+        "voice": char.get("voice") or shot.get("voice"),
+        "voice_mode": char.get("voice_mode") or shot.get("voice_mode"),
+    }
+    voice_fields = normalize_cast_voice(
+        merged, gender=gender, appearance=appearance, name=speaker
+    )
+    mode = voice_fields["voice_mode"]
     emotion = shot.get("emotion") or char.get("emotion") or "calm"
-    design = str(char.get("voice_design") or "").strip()
-    if mode == VOICE_MODE_DESIGN and not design:
-        design = default_voice_design(gender, str(char.get("appearance") or ""), speaker)
     ref_audio = None
     if mode == VOICE_MODE_CLONE and out is not None:
         ref_audio = _resolve_ref_audio(out, char)
     return {
         "speaker": speaker,
         "gender": gender,
-        "voice": voice,
+        "voice": voice_fields["voice"],
         "voice_mode": mode,
-        "voice_design": design,
-        "voice_ref": str(ref_audio) if ref_audio else str(char.get("voice_ref") or ""),
-        "voice_ref_text": str(char.get("voice_ref_text") or "").strip(),
+        "voice_design": voice_fields["voice_design"],
+        "voice_ref": str(ref_audio) if ref_audio else str(voice_fields.get("voice_ref") or ""),
+        "voice_ref_text": str(voice_fields.get("voice_ref_text") or "").strip(),
         "emotion": emotion,
         "instruct": emotion_instruct(str(emotion)),
     }

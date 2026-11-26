@@ -169,7 +169,7 @@ def queue_key_for_step(step_id: str) -> str | None:
     sid = str(step_id or "").strip()
     if not sid:
         return None
-    if sid in {"storyboard:generate", "screenplay:validate"}:
+    if sid.startswith("storyboard:") or sid == "screenplay:validate":
         return "storyboard:"
     if sid.startswith("images:portrait:"):
         return f"portrait:{sid.split(':', 2)[-1]}"

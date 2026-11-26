@@ -3756,9 +3756,9 @@ function castFieldShown(ch, field) {
   if (field === "voice") {
     const mode = voiceModeOf(ch);
     let t = "配音";
-    if (mode === "clone") t = ch.voice_ref ? "配音 · 已上传参考音频" : "配音 · 参考音频克隆";
-    else if (mode === "design") t = ch.voice_design ? "配音 · 文字造声" : "配音 · 文字造声（待写描述）";
-    else if (ch.voice) t = `配音 ${voiceLabel(ch.voice)}`;
+    if (mode === "clone") t = ch.voice_ref ? "参考音频" : "克隆（待上传）";
+    else if (mode === "design") t = ch.voice_design ? "文字造声" : "造声（待写）";
+    else if (ch.voice) t = voiceLabel(ch.voice);
     return { text: t, empty: !ch.voice };
   }
   if (field === "voice_design") {
@@ -3767,7 +3767,7 @@ function castFieldShown(ch, field) {
   }
   if (field === "voice_ref_text") {
     const t = String(ch.voice_ref_text || "").trim();
-    return { text: t || "参考音频原文未写", empty: !t };
+    return { text: t || "点击填写录音里说的话", empty: !t };
   }
   if (field === "appearance") {
     const t = String(ch.appearance || "").trim();
@@ -3809,18 +3809,25 @@ function syncCastDisplays(card) {
   syncCastVoiceExtras(card);
 }
 
-function syncCastVoiceExtras(card) {
+function syncCastVoiceExtras(card, { revealMore = false } = {}) {
   const ch = liveCastCharacter(card) || card?._ch;
   if (!ch) return;
+  // preset：两块都藏；clone / design：只亮对应那块
   const mode = voiceModeOf(ch);
   $$(".cast-voice-panel", card).forEach((panel) => {
-    panel.hidden = panel.dataset.mode !== mode;
+    const show = panel.dataset.mode === mode;
+    panel.hidden = !show;
   });
   const status = $(".cast-ref-status", card);
   if (status) {
     status.textContent = ch.voice_ref
       ? String(ch.voice_ref).split("/").pop()
-      : "未上传";
+      : "还没上传";
+  }
+  // 仅在刚切到克隆/造声时展开一次，日常同步不再强行打开（否则「更多」合不上）
+  if (revealMore && (mode === "clone" || mode === "design")) {
+    const more = $("details.cast-more", card);
+    if (more) more.open = true;
   }
 }
 
@@ -3967,15 +3974,17 @@ async function commitCastField(wrap, card, { cancel = false } = {}) {
       ch.voice_mode = "preset";
     }
   }
+  let voiceModeChanged = false;
   if (key === "voice" && changed) {
     const mode = voiceModeOf({ voice: ch.voice });
     ch.voice_mode = mode;
+    voiceModeChanged = mode === "clone" || mode === "design";
     if (mode === "preset") {
       // 切回预设时保留 voice_design / voice_ref，方便再切回去
     }
   }
   syncCastDisplays(card);
-  syncCastVoiceExtras(card);
+  syncCastVoiceExtras(card, { revealMore: voiceModeChanged });
   if (!changed) return;
   await persistCastChange(key);
 }
@@ -4083,62 +4092,70 @@ function castCardHtml(ch, info = {}) {
     : `<span class="cast-avatar-fallback">${initial}</span>`;
   const idShown = castFieldShown(ch, "id");
   const seedShown = castFieldShown(ch, "seed");
+  const mode = voiceModeOf(ch);
   return `<div class="cast-card" data-id="${esc(ch.id || "")}">
     <button type="button" class="ghost cast-del" title="删除角色">×</button>
-    <div class="cast-avatar-col">
+    <div class="cast-poster">
       <div class="cast-avatar">${avatarHtml}</div>
       <button type="button" class="ghost cast-portrait-rerun" title="单跑肖像">↻ 肖像</button>
     </div>
     <div class="cast-body">
-      <div class="cast-iedit" data-f="id" data-placeholder="id">
-        <div class="cast-iedit-display cast-id-line${idShown.empty ? " empty" : ""}">${esc(idShown.text)}</div>
-        <input class="cast-iedit-input" type="text" hidden placeholder="拼音 id，如 chenyuan">
-      </div>
       <div class="cast-iedit" data-f="name" data-placeholder="姓名">
         <div class="cast-iedit-display cast-name${nameShown.empty ? " empty" : ""}">${esc(nameShown.text)}</div>
         <input class="cast-iedit-input" type="text" hidden>
+      </div>
+      <div class="cast-iedit" data-f="appearance" data-multiline data-placeholder="外貌">
+        <div class="cast-iedit-display cast-appearance${appShown.empty ? " empty" : ""}">${esc(appShown.text)}</div>
+        <textarea class="cast-iedit-input" hidden rows="3"></textarea>
       </div>
       <div class="cast-meta-row">
         <div class="cast-iedit" data-f="gender" data-kind="select" data-placeholder="性别">
           <div class="cast-iedit-display cast-role-line${genderShown.empty ? " empty" : ""}">${esc(genderShown.text)}</div>
           <select class="cast-iedit-input" hidden></select>
         </div>
+        <span class="cast-meta-sep" aria-hidden="true">·</span>
         <div class="cast-iedit" data-f="voice" data-kind="select" data-placeholder="配音">
           <div class="cast-iedit-display cast-role-line${voiceShown.empty ? " empty" : ""}">${esc(voiceShown.text)}</div>
           <select class="cast-iedit-input" hidden></select>
         </div>
       </div>
-      <div class="cast-voice-extras">
-        <div class="cast-voice-panel" data-mode="clone" ${voiceModeOf(ch) === "clone" ? "" : "hidden"}>
-          <div class="cast-voice-ref-row">
-            <button type="button" class="ghost cast-ref-upload">上传参考音频</button>
-            <input type="file" class="cast-ref-file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden>
-            <span class="hint cast-ref-status">${ch.voice_ref ? esc(String(ch.voice_ref).split("/").pop()) : "未上传"}</span>
+      <details class="cast-more">
+        <summary>更多</summary>
+        <div class="cast-more-body">
+          <div class="cast-iedit cast-kv" data-f="id" data-placeholder="id">
+            <div class="cast-field-label">id</div>
+            <div class="cast-iedit-display cast-id-line${idShown.empty ? " empty" : ""}">${esc(idShown.text)}</div>
+            <input class="cast-iedit-input" type="text" hidden placeholder="拼音 id，如 chenyuan">
           </div>
-          <div class="cast-iedit" data-f="voice_ref_text" data-multiline data-placeholder="参考音频原文">
-            <div class="cast-iedit-display cast-appearance${!(ch.voice_ref_text || "").trim() ? " empty" : ""}">${esc((ch.voice_ref_text || "").trim() || "参考音频原文未写")}</div>
-            <textarea class="cast-iedit-input" hidden rows="2" placeholder="参考音频里说的原文（必填）"></textarea>
+          <div class="cast-voice-extras">
+            <div class="cast-voice-panel" data-mode="clone" ${mode === "clone" ? "" : "hidden"}>
+              <div class="cast-voice-ref-row">
+                <button type="button" class="ghost cast-ref-upload" title="上传一段说话录音">上传录音</button>
+                <input type="file" class="cast-ref-file" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" hidden>
+                <span class="hint cast-ref-status">${ch.voice_ref ? esc(String(ch.voice_ref).split("/").pop()) : "还没上传"}</span>
+              </div>
+              <div class="cast-iedit" data-f="voice_ref_text" data-multiline data-placeholder="录音台词">
+                <div class="cast-iedit-display cast-appearance${!(ch.voice_ref_text || "").trim() ? " empty" : ""}">${esc((ch.voice_ref_text || "").trim() || "点击填写录音里说的话")}</div>
+                <textarea class="cast-iedit-input" hidden rows="2" placeholder="录音里实际说的那几句话，须与音频一致"></textarea>
+              </div>
+            </div>
+            <div class="cast-voice-panel" data-mode="design" ${mode === "design" ? "" : "hidden"}>
+              <div class="cast-iedit" data-f="voice_design" data-multiline data-placeholder="音色描述">
+                <div class="cast-iedit-display cast-appearance${!(ch.voice_design || "").trim() ? " empty" : ""}">${esc((ch.voice_design || "").trim() || "音色描述未写")}</div>
+                <textarea class="cast-iedit-input" hidden rows="3" placeholder="英文音色描述（分镜会生成，可改）"></textarea>
+              </div>
+            </div>
+          </div>
+          <div class="cast-iedit" data-f="seed" data-placeholder="可选">
+            <div class="seed-row">
+              <div class="shot-field-label">seed</div>
+              <button type="button" class="ghost seed-reroll" title="生成新随机数" data-seed-for="cast">🎲</button>
+            </div>
+            <div class="cast-iedit-display cast-id-line${seedShown.empty ? " empty" : ""}">${esc(seedShown.text)}</div>
+            <input class="cast-iedit-input" type="number" hidden>
           </div>
         </div>
-        <div class="cast-voice-panel" data-mode="design" ${voiceModeOf(ch) === "design" ? "" : "hidden"}>
-          <div class="cast-iedit" data-f="voice_design" data-multiline data-placeholder="音色描述">
-            <div class="cast-iedit-display cast-appearance${!(ch.voice_design || "").trim() ? " empty" : ""}">${esc((ch.voice_design || "").trim() || "音色描述未写")}</div>
-            <textarea class="cast-iedit-input" hidden rows="3" placeholder="英文音色描述（分镜会生成，可改）"></textarea>
-          </div>
-        </div>
-      </div>
-      <div class="cast-iedit" data-f="appearance" data-multiline data-placeholder="外貌">
-        <div class="cast-iedit-display cast-appearance${appShown.empty ? " empty" : ""}">${esc(appShown.text)}</div>
-        <textarea class="cast-iedit-input" hidden rows="3"></textarea>
-      </div>
-      <div class="cast-iedit" data-f="seed" data-placeholder="可选">
-        <div class="seed-row">
-          <div class="shot-field-label">seed</div>
-          <button type="button" class="ghost seed-reroll" title="生成新随机数" data-seed-for="cast">🎲</button>
-        </div>
-        <div class="cast-iedit-display cast-id-line${seedShown.empty ? " empty" : ""}">${esc(seedShown.text)}</div>
-        <input class="cast-iedit-input" type="number" hidden>
-      </div>
+      </details>
     </div>
   </div>`;
 }

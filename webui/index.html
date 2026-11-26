@@ -100,55 +100,58 @@
           <div id="final-empty" class="final-empty" hidden>尚无成片 · 点 ↻ 成片加入列表后启动</div>
         </div>
         <div class="movie-info">
-          <header class="movie-header">
-            <div class="movie-title-wrap" id="title-wrap" title="点击编辑片名">
-              <h3 class="movie-title-display" id="title-display">—</h3>
-              <input id="title" class="movie-title-input" hidden placeholder="例：雨夜重逢" />
+          <div class="movie-main-col">
+            <header class="movie-header">
+              <div class="movie-title-wrap" id="title-wrap" title="点击编辑片名">
+                <h3 class="movie-title-display" id="title-display">—</h3>
+                <input id="title" class="movie-title-input" hidden placeholder="例：雨夜重逢" />
+              </div>
+              <div class="movie-actions">
+                <button type="button" id="final-rerun" class="ghost" title="单跑成片">↻ 成片</button>
+                <a id="final-download" class="final-link" href="#" download hidden>下载 final.mp4</a>
+                <span id="final-meta" class="hint mono"></span>
+              </div>
+            </header>
+            <div class="movie-novel-wrap" id="novel-wrap" title="点击编辑正文">
+              <div class="movie-novel-display" id="novel-display">暂无正文</div>
+              <textarea id="novel-text" class="movie-novel-input" hidden rows="8" placeholder="粘贴小说正文；引号台词会原样进入对白。"></textarea>
             </div>
-            <div class="movie-actions">
-              <button type="button" id="final-rerun" class="ghost" title="单跑成片">↻ 成片</button>
-              <a id="final-download" class="final-link" href="#" download hidden>下载 final.mp4</a>
-              <span id="final-meta" class="hint mono"></span>
+            <div class="movie-novel-actions">
+              <button type="button" id="novel-gen-sb" class="ghost cast-add-btn" title="本机 Qwen3-4B 从小说生成分镜">↻ 从小说生成分镜</button>
             </div>
-          </header>
-          <h4 class="movie-label">小说正文</h4>
-          <div class="movie-novel-wrap" id="novel-wrap" title="点击编辑正文">
-            <div class="movie-novel-display" id="novel-display">暂无正文</div>
-            <textarea id="novel-text" class="movie-novel-input" hidden rows="8" placeholder="粘贴小说正文；引号台词会原样进入对白。"></textarea>
           </div>
-          <div class="movie-novel-actions">
-            <button type="button" id="novel-gen-sb" class="ghost cast-add-btn" title="本机 Qwen3-4B 从小说生成分镜">↻ 从小说生成分镜</button>
-          </div>
-          <section class="movie-section">
+          <aside class="movie-side-meta" aria-label="风格与配乐">
+            <section class="movie-section" id="final-style-section">
+              <h4 class="movie-label">视觉风格</h4>
+              <div class="movie-meta-iedit" data-f="style" title="点击编辑">
+                <div id="style-display" class="movie-style movie-meta-display empty">点击填写画面风格</div>
+                <textarea id="style-text" class="movie-meta-input" hidden rows="2" placeholder="例：写实华语短剧，自然肤色，电影感光线，浅景深"></textarea>
+              </div>
+            </section>
+            <section class="movie-section" id="final-music-section">
+              <div class="movie-label-row">
+                <h4 class="movie-label">配乐提示 <span class="hint">英文 · 无人声</span></h4>
+                <div class="movie-label-actions">
+                  <button type="button" id="music-play" class="ghost cast-add-btn" title="播放/暂停配乐" hidden>▶</button>
+                  <button type="button" id="music-rerun" class="ghost cast-add-btn" title="单跑配乐">↻ 配乐</button>
+                </div>
+                <audio id="music-player" preload="metadata" hidden></audio>
+              </div>
+              <div class="movie-meta-iedit" data-f="music_prompt" title="点击编辑">
+                <div id="music-display" class="movie-style movie-meta-display empty">点击填写 music_prompt</div>
+                <textarea id="music-text" class="movie-meta-input" hidden rows="2" placeholder="English instrumental BGM, no vocals"></textarea>
+              </div>
+              <div class="seed-row music-seed-row">
+                <span class="shot-field-label">music_seed</span>
+                <button type="button" id="music-seed-reroll" class="ghost seed-reroll" title="生成新随机数">🎲</button>
+                <span id="music-seed-display" class="seed-value mono" title="点击编辑">—</span>
+                <input id="music-seed-input" class="seed-value-input mono" type="number" hidden>
+              </div>
+            </section>
+          </aside>
+          <section class="movie-section movie-cast-section">
             <h4 class="movie-label">角色</h4>
             <div id="final-cast" class="movie-cast"></div>
-          </section>
-          <section class="movie-section" id="final-style-section">
-            <h4 class="movie-label">视觉风格</h4>
-            <div class="movie-meta-iedit" data-f="style" title="点击编辑">
-              <div id="style-display" class="movie-style movie-meta-display empty">点击填写画面风格</div>
-              <textarea id="style-text" class="movie-meta-input" hidden rows="2" placeholder="例：写实华语短剧，自然肤色，电影感光线，浅景深"></textarea>
-            </div>
-          </section>
-          <section class="movie-section" id="final-music-section">
-            <div class="movie-label-row">
-              <h4 class="movie-label">配乐提示 <span class="hint">英文 · 无人声</span></h4>
-              <div class="movie-label-actions">
-                <button type="button" id="music-play" class="ghost cast-add-btn" title="播放/暂停配乐" hidden>▶</button>
-                <button type="button" id="music-rerun" class="ghost cast-add-btn" title="单跑配乐">↻ 配乐</button>
-              </div>
-              <audio id="music-player" preload="metadata" hidden></audio>
-            </div>
-            <div class="movie-meta-iedit" data-f="music_prompt" title="点击编辑">
-              <div id="music-display" class="movie-style movie-meta-display empty">点击填写 music_prompt</div>
-              <textarea id="music-text" class="movie-meta-input" hidden rows="2" placeholder="English instrumental BGM, no vocals"></textarea>
-            </div>
-            <div class="seed-row music-seed-row">
-              <span class="shot-field-label">music_seed</span>
-              <button type="button" id="music-seed-reroll" class="ghost seed-reroll" title="生成新随机数">🎲</button>
-              <span id="music-seed-display" class="seed-value mono" title="点击编辑">—</span>
-              <input id="music-seed-input" class="seed-value-input mono" type="number" hidden>
-            </div>
           </section>
         </div>
       </article>

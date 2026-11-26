@@ -63,7 +63,33 @@ def voice_mode(char_or_voice) -> str:
     return VOICE_MODE_PRESET
 
 
+def match_preset_voice(gender: str, appearance: str = "") -> str | None:
+    """外貌关键词能对上预设时返回音色名，否则 None（交给文字造声）。"""
+    look = appearance or ""
+    if gender == "male":
+        if any(word in look for word in ("四川", "松弛", "痞")):
+            return "Eric"
+        if any(word in look for word in ("年长", "沉稳", "大叔", "经理", "中年")):
+            return "Uncle_Fu"
+        if any(word in look for word in ("温和", "温柔", "年轻", "少年", "北京")):
+            return "Dylan"
+        return None
+    if any(word in look for word in ("温柔", "柔", "安静", "文静", "软")):
+        return "Serena"
+    if any(word in look for word in ("活泼", "明媚", "爽朗", "亮", "少女")):
+        return "Vivian"
+    return None
+
+
+def fallback_preset(gender: str) -> str:
+    return "Dylan" if gender == "male" else "Vivian"
+
+
 def pick_voice(gender: str, voice: str | None = None, appearance: str = "") -> str:
+    """解析 voice 字段：显式预设 / clone / design，或按外貌自动选。
+
+    无显式音色且外貌对不上预设关键词时返回 ``design``（文字造声）。
+    """
     if voice:
         key = normalize_voice_key(voice)
         if key in (VOICE_MODE_CLONE, VOICE_MODE_DESIGN):
@@ -74,16 +100,74 @@ def pick_voice(gender: str, voice: str | None = None, appearance: str = "") -> s
             for name in table.values():
                 if key == name.lower().replace("-", "_"):
                     return name
-    look = appearance or ""
-    if gender == "male":
-        if any(word in look for word in ("温和", "温柔", "年轻", "少年")):
-            return "Dylan"
-        if any(word in look for word in ("年长", "沉稳", "大叔", "经理")):
-            return "Uncle_Fu"
-        return "Dylan"
-    if any(word in look for word in ("温柔", "柔", "安静", "文静")):
-        return "Serena"
-    return "Vivian"
+    matched = match_preset_voice(gender, appearance)
+    if matched:
+        return matched
+    return VOICE_MODE_DESIGN
+
+
+def normalize_cast_voice(
+    raw: dict,
+    *,
+    gender: str,
+    appearance: str = "",
+    name: str = "",
+) -> dict:
+    """规范化角色配音字段：保留全部，并自动补 mode / 预设名 / voice_design。
+
+    规则（显式优先）：
+    - clone：有参考音频才成立，否则改自动选
+    - 显式预设名 → preset
+    - 显式 design → design
+    - 未指定：外貌关键词能对上预设 → 该预设；否则 → 文字造声
+    """
+    explicit_voice = str(raw.get("voice") or "").strip() or None
+    explicit_mode = str(raw.get("voice_mode") or "").strip().lower() or None
+    if explicit_mode and explicit_mode not in VOICE_MODES:
+        explicit_mode = None
+    design = str(raw.get("voice_design") or "").strip()
+    ref = str(raw.get("voice_ref") or "").strip()
+    ref_text = str(raw.get("voice_ref_text") or "").strip()
+
+    voice = pick_voice(gender, explicit_voice, appearance)
+    if explicit_mode:
+        mode = explicit_mode
+    else:
+        mode = voice_mode({"voice": voice})
+
+    # 克隆必须有参考音频；没有就退回自动选
+    if mode == VOICE_MODE_CLONE and not ref:
+        voice = pick_voice(gender, None, appearance)
+        mode = voice_mode({"voice": voice})
+
+    if mode == VOICE_MODE_PRESET:
+        key = normalize_voice_key(voice)
+        if key in (VOICE_MODE_CLONE, VOICE_MODE_DESIGN) or not key:
+            voice = match_preset_voice(gender, appearance) or fallback_preset(gender)
+        else:
+            # 再走一遍，把别名收成规范名
+            voice = pick_voice(gender, voice, appearance)
+            if normalize_voice_key(voice) in (VOICE_MODE_CLONE, VOICE_MODE_DESIGN):
+                voice = fallback_preset(gender)
+    elif mode == VOICE_MODE_DESIGN:
+        voice = VOICE_MODE_DESIGN
+    else:
+        voice = VOICE_MODE_CLONE
+
+    if not design:
+        design = default_voice_design(gender, appearance, name)
+
+    out = {
+        "voice": voice,
+        "voice_mode": mode,
+        "voice_design": design,
+    }
+    # 预设/造声也保留 clone 素材，方便 UI 来回切
+    if ref:
+        out["voice_ref"] = ref
+    if ref_text:
+        out["voice_ref_text"] = ref_text
+    return out
 
 
 def emotion_instruct(emotion: str | None, fallback: str = "用自然对白的语气说") -> str:

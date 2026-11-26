@@ -30,12 +30,9 @@ from pipeline.util import (
     snap_frames,
 )
 from pipeline.voices import (
-    VOICE_MODE_CLONE,
     default_music_prompt,
-    default_voice_design,
     infer_gender,
-    pick_voice,
-    voice_mode,
+    normalize_cast_voice,
 )
 
 DEFAULT_LLM_MODEL = default_model("storyboard").repo
@@ -57,7 +54,16 @@ _STEP_GEN_MAX = {
     "outline": 4096,
     "enrich": 4096,
 }
-_ENRICH_BATCH = 4
+# 补画面每批镜头数（进度条按此切分「补画面」子步）
+ENRICH_BATCH = 4
+_ENRICH_BATCH = ENRICH_BATCH
+# 小说切段长度，须与 generate_storyboard_dict / 进度预估一致
+NOVEL_CHUNK_LIMIT = 1600
+
+
+def _emit_substep(step_id: str, label: str) -> None:
+    """给进度条的结构化标记（progress_model 解析 ``分镜子步``）。"""
+    print(f"分镜子步 {step_id} {label}", flush=True)
 
 
 def _system_prompt(effort: str) -> str:
@@ -131,10 +137,15 @@ def _step_cast(
 
 约束：
 - 外貌只取原文可见特征
-- gender：female/male；voice：女 Serena/Vivian，男 Dylan/Uncle_Fu/Eric（也可后改成 clone/design）
-- voice_design：英文音色描述（给 VoiceDesign 文字造声用），根据外貌与气质写，例如
+- gender：female/male
+- 配音自动选：外貌/气质能对上预设就用 preset，否则用 design（文字造声）。生成阶段一般不用 clone
+  · preset 时 voice 写：女 Serena（温柔安静）/ Vivian（偏亮活泼）；
+    男 Dylan（日常年轻）/ Uncle_Fu（沉稳年长）/ Eric（松弛、偏四川）
+  · design 时 voice 写 design，voice_mode 写 design
+- voice_mode：preset 或 design（与 voice 一致）
+- voice_design：英文音色描述（给 VoiceDesign 用），根据外貌与气质写，例如
   "A soft-spoken woman in her twenties, slightly breathy, southern Mandarin tint"
-  每个角色都要写，即使当前 voice 是预设音色
+  每个角色都要写，即使当前是预设音色
 - music_prompt 必须英文、无人声器乐
 
 结构：
@@ -147,7 +158,8 @@ def _step_cast(
       "id": "linwan",
       "name": "林晚",
       "gender": "female",
-      "voice": "Serena",
+      "voice": "design",
+      "voice_mode": "design",
       "voice_design": "A soft-spoken woman in her twenties, slightly breathy, calm Mandarin delivery",
       "appearance": "二十多岁女性，短发，深色风衣"
     }}
@@ -377,6 +389,11 @@ def _generate_chunk(
 ) -> dict:
     """单段小说：角色 → 大纲 → 分批补画面。"""
     system = _system_prompt(str(getattr(settings, "llm_reasoning_effort", "low") or "low"))
+    c = chunk_index + 1
+    seg = f" · 段{c}/{chunk_total}" if chunk_total > 1 else ""
+    cast_id = f"storyboard:c{c}:cast"
+    outline_id = f"storyboard:c{c}:outline"
+
     if cast_seed and isinstance(cast_seed.get("characters"), list) and cast_seed["characters"]:
         cast = {
             "title": cast_seed.get("title") or "",
@@ -384,8 +401,10 @@ def _generate_chunk(
             "music_prompt": cast_seed.get("music_prompt") or "",
             "characters": list(cast_seed["characters"]),
         }
+        _emit_substep(cast_id, f"角色与片头{seg}（复用）")
         print("  ① 角色与片头：复用上一段", flush=True)
     else:
+        _emit_substep(cast_id, f"角色与片头{seg}")
         cast = _step_cast(
             llm,
             novel,
@@ -394,6 +413,7 @@ def _generate_chunk(
             temperature=temperature,
             system=system,
         )
+    _emit_substep(outline_id, f"镜头大纲{seg}")
     outline = _step_outline(
         llm,
         novel,
@@ -409,9 +429,22 @@ def _generate_chunk(
         chunk_index=chunk_index,
         chunk_total=chunk_total,
     )
+    n_batches = max(1, (len(outline) + _ENRICH_BATCH - 1) // _ENRICH_BATCH) if outline else 1
+    print(
+        f"分镜子步计划 chunk={c} shots={len(outline)} batches={n_batches}",
+        flush=True,
+    )
     enriched: list[dict] = []
-    for i in range(0, len(outline), _ENRICH_BATCH):
+    for batch_i, i in enumerate(range(0, max(len(outline), 1), _ENRICH_BATCH), start=1):
+        if not outline:
+            break
         batch = outline[i : i + _ENRICH_BATCH]
+        first_id = str(batch[0].get("id") or "?")
+        enrich_id = f"storyboard:c{c}:enrich:{batch_i}"
+        _emit_substep(
+            enrich_id,
+            f"补画面{seg} · 第{batch_i}/{n_batches}批 · {first_id}…",
+        )
         try:
             enriched.extend(
                 _step_enrich_batch(
@@ -609,27 +642,13 @@ def _polish_fields(data: dict, *, title_fallback: str) -> dict:
             continue
         appearance = str(raw.get("appearance") or name).strip()
         gender = infer_gender(appearance, str(raw.get("gender") or ""))
-        voice = pick_voice(gender, str(raw.get("voice") or "") or None, appearance)
-        mode = voice_mode({"voice": voice, "voice_mode": raw.get("voice_mode")})
-        design = str(raw.get("voice_design") or "").strip()
-        if not design:
-            design = default_voice_design(gender, appearance, name)
         item = {
             "id": str(raw.get("id") or name).strip() or name,
             "name": name,
             "gender": gender,
-            "voice": voice,
-            "voice_mode": mode,
-            "voice_design": design,
             "appearance": appearance,
         }
-        if mode == VOICE_MODE_CLONE:
-            ref = str(raw.get("voice_ref") or "").strip()
-            ref_text = str(raw.get("voice_ref_text") or "").strip()
-            if ref:
-                item["voice_ref"] = ref
-            if ref_text:
-                item["voice_ref_text"] = ref_text
+        item.update(normalize_cast_voice(raw, gender=gender, appearance=appearance, name=name))
         chars_out.append(item)
     shots_out: list[dict] = []
     for index, raw in enumerate(data.get("shots") or [], start=1):
@@ -678,11 +697,12 @@ def generate_storyboard_dict(
     fps = max(1, settings.video_fps)
     max_seconds = snap_frames(settings.video_frames_max) / fps
     limit = dialogue_char_limit(settings.video_frames_max, fps)
-    chunks = chunk_novel(novel_text, limit=1600)
+    chunks = chunk_novel(novel_text, limit=NOVEL_CHUNK_LIMIT)
     # 多段时每段镜头配额均分，至少 4
     per_chunk_shots = max(4, settings.max_shots // max(1, len(chunks)))
     temperature = float(settings.llm_temperature)
 
+    _emit_substep("storyboard:load", "加载分镜模型")
     llm = open_storyboard(settings)
     parts: list[dict] = []
     cast_seed: dict | None = None
@@ -726,6 +746,7 @@ def generate_storyboard_dict(
     finally:
         llm.close()
 
+    _emit_substep("storyboard:polish", "合并润色")
     merged = _merge_storyboards(parts, max_shots=settings.max_shots)
     merged = _polish_fields(merged, title_fallback=title_fallback)
     merged = _scrub_fake_dialogues(merged, novel_text)

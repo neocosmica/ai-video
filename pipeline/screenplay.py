@@ -40,7 +40,9 @@ SCHEMA_HINT = """分镜可由本机 LLM 从小说生成，也可手写/Agent 写
       "id": "拼音id",
       "name": "中文名",
       "gender": "female|male",
-      "voice": "Serena|Vivian|Dylan|Uncle_Fu|Eric",
+      "voice": "Serena|Vivian|Dylan|Uncle_Fu|Eric|design|clone",
+      "voice_mode": "preset|design|clone",
+      "voice_design": "English voice description for VoiceDesign",
       "appearance": "年龄性别发型衣服，勿编造原文没有的配饰"
     }
   ],
@@ -59,8 +61,9 @@ SCHEMA_HINT = """分镜可由本机 LLM 从小说生成，也可手写/Agent 写
   ]
 }
 
-音色：女 Serena/Vivian，男 Dylan/Uncle_Fu/Eric；也可 clone（参考音频）/ design（文字造声）。
-每人都写英文 voice_design（文字造声用）。情绪写在镜头上，影响 TTS instruct。
+音色：voice_mode 为 preset / design / clone；preset 时 voice 为 Serena/Vivian/Dylan/Uncle_Fu/Eric。
+未指定时按外貌自动选预设或文字造声。每人都写英文 voice_design（造声用，preset 也保留）。
+情绪写在镜头上，影响 TTS instruct。
 约束：竖屏短剧，每镜约 2 秒（空镜）；motion_prompt 与 music_prompt 必须是英文。
 台词长度：**按小说原样写，不要为了时长改写、删字或压短**。配音语速和语气由原文与 emotion 决定，
 镜头时长跟着配音走；一句话太长就按语义在标点处分成相邻几个镜头，让运镜跟得上，但文字不许变。
@@ -279,6 +282,8 @@ def _resolve_cast(tokens: list, characters: list[dict]) -> list[str]:
 
 
 def _normalize_characters(chars: list[dict]) -> list[dict]:
+    from pipeline.voices import infer_gender, normalize_cast_voice
+
     out = []
     used = set()
     for index, raw in enumerate(chars, start=1):
@@ -297,19 +302,16 @@ def _normalize_characters(chars: list[dict]) -> list[dict]:
         used.add(cid)
         gender = str(raw.get("gender") or "").strip().lower()
         if gender not in {"female", "male"}:
-            from pipeline.voices import infer_gender
-
             gender = infer_gender(appearance, gender)
-        voice = str(raw.get("voice") or "").strip()
+        look = appearance or name
         item = {
             "id": cid,
             "name": name,
             "gender": gender,
-            "appearance": appearance or name,
-            "seed": int(raw["seed"]) if raw.get("seed") is not None else stable_seed("portrait", name, appearance),
+            "appearance": look,
+            "seed": int(raw["seed"]) if raw.get("seed") is not None else stable_seed("portrait", name, look),
         }
-        if voice:
-            item["voice"] = voice
+        item.update(normalize_cast_voice(raw, gender=gender, appearance=look, name=name))
         out.append(item)
     return out
 

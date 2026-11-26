@@ -39,7 +39,12 @@ STAGE_WEIGHTS = {
 
 # 单步预设耗时（秒，16GB Mac 经验值）；跑完后用实测平滑更新
 STEP_EXPECT_S = {
-    "storyboard": 100.0,
+    "storyboard": 40.0,
+    "storyboard_load": 8.0,
+    "storyboard_cast": 35.0,
+    "storyboard_outline": 45.0,
+    "storyboard_enrich": 50.0,
+    "storyboard_polish": 2.0,
     "screenplay": 2.0,
     "portrait": 50.0,
     "frame": 42.0,
@@ -50,6 +55,10 @@ STEP_EXPECT_S = {
     "assemble": 2.0,
     "mux": 12.0,
 }
+# 与 storyboard_gen.ENRICH_BATCH / NOVEL_CHUNK_LIMIT 保持一致
+_STORYBOARD_ENRICH_BATCH = 4
+_STORYBOARD_CHUNK_LIMIT = 1600
+_STORYBOARD_DEFAULT_MAX_SHOTS = 16
 # 阶段首次加载模型额外预算（叠在该阶段第一个未完成步上）
 STAGE_LOAD_EXPECT_S = {
     "storyboard": 45.0,
@@ -76,7 +85,17 @@ DENOISE_PLAN = (8, 3)
 def step_kind(step_id: str) -> str:
     """步骤 id → 耗时类别。"""
     sid = str(step_id or "")
-    if sid == "storyboard:generate":
+    if sid.startswith("storyboard:"):
+        if sid == "storyboard:load":
+            return "storyboard_load"
+        if sid == "storyboard:polish" or sid == "storyboard:generate":
+            return "storyboard_polish" if sid == "storyboard:polish" else "storyboard"
+        if ":enrich:" in sid:
+            return "storyboard_enrich"
+        if sid.endswith(":cast"):
+            return "storyboard_cast"
+        if sid.endswith(":outline"):
+            return "storyboard_outline"
         return "storyboard"
     if sid == "screenplay:validate":
         return "screenplay"
@@ -127,6 +146,12 @@ _ITEM_START = (
 )
 _STORYBOARD_START = re.compile(r"^(?:加载分镜 LLM|小说\s*→\s*分镜|生成分镜：)")
 _STORYBOARD_DONE = re.compile(r"^(?:已写分镜|已有分镜，跳过生成)")
+_STORYBOARD_STEP = re.compile(
+    r"^分镜子步\s+(?P<id>storyboard:\S+)\s+(?P<label>.+)$"
+)
+_STORYBOARD_ENRICH_PLAN = re.compile(
+    r"^分镜子步计划\s+chunk=(?P<chunk>\d+)\s+shots=(?P<shots>\d+)\s+batches=(?P<batches>\d+)"
+)
 _MUX_START = re.compile(r"^混音成片\b")
 _MUX_DONE = re.compile(r"^成片：")
 _ITEM_DONE = (re.compile(r"^已有镜头\s+(\S+)，跳过"),)
@@ -135,6 +160,79 @@ _ITEM_FAIL = (
     re.compile(r"^跳过\s+(\S+)[:：]"),
 )
 _STAGE_SEP = re.compile(r"^==\s*(\w+)\s*==$")
+
+
+def _novel_text_for_plan(out: str | Path) -> str:
+    base = resolve(out)
+    candidates = [
+        base / "novel.txt",
+        artifacts_sub(out, "webui") / "run_novel.txt",
+    ]
+    try:
+        from pipeline.projects import find_novel
+
+        found = find_novel(base)
+        if found is not None:
+            candidates.insert(0, found)
+    except Exception:
+        pass
+    seen: set[str] = set()
+    for path in candidates:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except Exception:
+            continue
+        if text.strip():
+            return text
+    return ""
+
+
+def build_storyboard_units(
+    out: str | Path,
+    *,
+    max_shots: int | None = None,
+) -> list[tuple[str, str]]:
+    """按小说切段预估分镜子步（加载 → 角色 → 大纲 → 补画面×N → 润色）。"""
+    from pipeline.util import chunk_novel
+
+    story = _load_story(out)
+    shots_cap = int(max_shots or 0)
+    if shots_cap <= 0:
+        try:
+            shots_cap = int(story.get("max_shots") or 0)
+        except (TypeError, ValueError):
+            shots_cap = 0
+    if shots_cap <= 0:
+        shots_cap = _STORYBOARD_DEFAULT_MAX_SHOTS
+
+    text = _novel_text_for_plan(out)
+    try:
+        chunks = chunk_novel(text, limit=_STORYBOARD_CHUNK_LIMIT) if text.strip() else [""]
+    except ValueError:
+        chunks = [""]
+    n_chunks = max(1, len(chunks))
+    per = max(4, shots_cap // n_chunks) if n_chunks > 1 else shots_cap
+    per = max(1, min(per, shots_cap))
+
+    units: list[tuple[str, str]] = [("storyboard:load", "加载分镜模型")]
+    for i in range(n_chunks):
+        c = i + 1
+        seg = f" · 段{c}/{n_chunks}" if n_chunks > 1 else ""
+        units.append((f"storyboard:c{c}:cast", f"角色与片头{seg}"))
+        units.append((f"storyboard:c{c}:outline", f"镜头大纲{seg}"))
+        n_batches = max(1, (per + _STORYBOARD_ENRICH_BATCH - 1) // _STORYBOARD_ENRICH_BATCH)
+        for b in range(1, n_batches + 1):
+            units.append(
+                (f"storyboard:c{c}:enrich:{b}", f"补画面{seg} · 第{b}/{n_batches}批")
+            )
+    units.append(("storyboard:polish", "合并润色"))
+    return units
 
 
 def progress_path(out: str | Path) -> Path:
@@ -247,7 +345,7 @@ def build_plan(
     by_stage: dict[str, list[tuple[str, str]]] = {s: [] for s in selected}
 
     if "storyboard" in by_stage:
-        by_stage["storyboard"].append(("storyboard:generate", "生成分镜"))
+        by_stage["storyboard"].extend(build_storyboard_units(out))
 
     if "screenplay" in by_stage:
         by_stage["screenplay"].append(("screenplay:validate", "校验分镜"))
@@ -886,20 +984,35 @@ class ProgressEngine:
                     )
                 return
 
-        if _STORYBOARD_START.match(text) and "storyboard:generate" in self.steps:
-            self._activate("storyboard:generate")
-            if self.steps["storyboard:generate"]["status"] != "done":
-                sid = "storyboard:generate"
-                self.steps[sid]["status"] = "running"
-                self.steps[sid]["pct"] = max(float(self.steps[sid].get("pct") or 0), 5.0)
-                self.steps[sid]["expect_s"] = self._expect_for(sid)
-                self.steps[sid]["eta_s"] = self._soft_eta_locked(sid)
+        m_sub = _STORYBOARD_STEP.match(text)
+        if m_sub:
+            self._activate_storyboard_substep(m_sub.group("id"), m_sub.group("label").strip())
             return
 
-        if _STORYBOARD_DONE.match(text) and "storyboard:generate" in self.steps:
-            self._bump_locked("storyboard:generate", pct=100.0, status="done")
+        m_plan = _STORYBOARD_ENRICH_PLAN.match(text)
+        if m_plan:
+            self._reshape_storyboard_enrich(
+                int(m_plan.group("chunk")),
+                int(m_plan.group("batches")),
+            )
+            return
+
+        if _STORYBOARD_START.match(text) and any(s.startswith("storyboard:") for s in self.steps):
+            # 兼容旧日志：落到首个未完成分镜子步
+            first = self._first_open_step("storyboard")
+            if first:
+                self._activate_storyboard_substep(
+                    first, str((self.steps.get(first) or {}).get("label") or "生成分镜")
+                )
+            return
+
+        if _STORYBOARD_DONE.match(text) and any(s.startswith("storyboard:") for s in self.steps):
+            self._finish_storyboard_steps()
             if (resolve(self.out) / "storyboard.json").exists():
                 self._rebuild_plan()
+                # 重建后预估批次数可能变，再全部咬合完成
+                self._finish_storyboard_steps()
+                self.stage_status["storyboard"] = "done"
             return
 
         if _MUX_START.match(text) and "assemble:mux" in self.steps:
@@ -994,6 +1107,147 @@ class ProgressEngine:
             if row.get("stage") == stage and row.get("status") not in {"done", "failed"}:
                 return sid
         return None
+
+    def _renorm_storyboard_weights_locked(self) -> None:
+        ids = [sid for sid in self.step_order if self.steps[sid].get("stage") == "storyboard"]
+        if not ids:
+            return
+        target = float(STAGE_WEIGHTS.get("storyboard", 0.06))
+        each = target / max(1, len(ids))
+        for sid in ids:
+            self.steps[sid]["weight"] = round(each, 6)
+
+    def _ensure_storyboard_step_locked(self, sid: str, label: str) -> None:
+        """缺步则插到 polish 前（或分镜段末），并重均分权重。"""
+        if sid in self.steps:
+            if label:
+                self.steps[sid]["label"] = label
+            return
+        row = {
+            "id": sid,
+            "stage": "storyboard",
+            "label": label or sid,
+            "weight": 0.0,
+            "pct": 0.0,
+            "step": 0,
+            "total": 1,
+            "eta_s": None,
+            "expect_s": default_expect_s(sid),
+            "status": "pending",
+        }
+        self.steps[sid] = row
+        insert_at = len(self.step_order)
+        for i, other in enumerate(self.step_order):
+            if other == "storyboard:polish":
+                insert_at = i
+                break
+            if self.steps[other].get("stage") != "storyboard" and any(
+                self.steps[s].get("stage") == "storyboard" for s in self.step_order[:i]
+            ):
+                insert_at = i
+                break
+        self.step_order.insert(insert_at, sid)
+        if "storyboard" not in self.stages:
+            self.stages.insert(0, "storyboard")
+            self.stage_status.setdefault("storyboard", "pending")
+        self._renorm_storyboard_weights_locked()
+
+    def _finish_prior_storyboard_locked(self, current_id: str) -> None:
+        for sid in self.step_order:
+            if sid == current_id:
+                break
+            if not sid.startswith("storyboard:"):
+                continue
+            row = self.steps.get(sid) or {}
+            if row.get("status") not in {"done", "failed"}:
+                row["status"] = "done"
+                row["pct"] = 100.0
+                row["eta_s"] = None
+
+    def _finish_storyboard_steps(self) -> None:
+        for sid in list(self.step_order):
+            if sid.startswith("storyboard:"):
+                self._bump_locked(sid, pct=100.0, status="done")
+
+    def _activate_storyboard_substep(self, sid: str, label: str) -> None:
+        if not sid.startswith("storyboard:"):
+            return
+        self._ensure_storyboard_step_locked(sid, label)
+        self._finish_prior_storyboard_locked(sid)
+        self._activate(sid)
+        row = self.steps[sid]
+        if row.get("status") == "done":
+            return
+        row["status"] = "running"
+        row["label"] = label or row.get("label") or sid
+        row["pct"] = max(float(row.get("pct") or 0), 5.0)
+        row["expect_s"] = self._expect_for(sid)
+        row["eta_s"] = self._soft_eta_locked(sid)
+        self.stage_status["storyboard"] = "running"
+        self.current_stage = "storyboard"
+
+    def _reshape_storyboard_enrich(self, chunk: int, batches: int) -> None:
+        """大纲出来后按真实批次数重排该段的补画面子步。"""
+        batches = max(1, int(batches))
+        chunk = max(1, int(chunk))
+        prefix = f"storyboard:c{chunk}:enrich:"
+        outline_id = f"storyboard:c{chunk}:outline"
+        polish_id = "storyboard:polish"
+
+        old_enrich = [sid for sid in self.step_order if sid.startswith(prefix)]
+        old_status = {
+            sid: dict(self.steps[sid]) for sid in old_enrich if sid in self.steps
+        }
+        # 从顺序表拿掉旧 enrich
+        self.step_order = [sid for sid in self.step_order if not sid.startswith(prefix)]
+        for sid in old_enrich:
+            self.steps.pop(sid, None)
+
+        seg = ""
+        outline = self.steps.get(outline_id) or {}
+        lab = str(outline.get("label") or "")
+        if "段" in lab:
+            # 「镜头大纲 · 段1/2」→ 「 · 段1/2」
+            idx = lab.find("·")
+            if idx >= 0:
+                seg = " " + lab[idx:].strip()
+            else:
+                seg = ""
+
+        new_ids: list[str] = []
+        for b in range(1, batches + 1):
+            sid = f"{prefix}{b}"
+            prev = old_status.get(sid) or {}
+            label = f"补画面{seg} · 第{b}/{batches}批" if seg else f"补画面 · 第{b}/{batches}批"
+            row = {
+                "id": sid,
+                "stage": "storyboard",
+                "label": label,
+                "weight": 0.0,
+                "pct": float(prev.get("pct") or 0),
+                "step": int(prev.get("step") or 0),
+                "total": int(prev.get("total") or 1),
+                "eta_s": prev.get("eta_s"),
+                "expect_s": default_expect_s(sid),
+                "status": prev.get("status") or "pending",
+            }
+            if row["status"] == "done":
+                row["pct"] = 100.0
+            self.steps[sid] = row
+            new_ids.append(sid)
+
+        insert_at = len(self.step_order)
+        for i, other in enumerate(self.step_order):
+            if other == outline_id:
+                insert_at = i + 1
+                break
+            if other == polish_id:
+                insert_at = i
+                break
+        for offset, sid in enumerate(new_ids):
+            self.step_order.insert(insert_at + offset, sid)
+        self._renorm_storyboard_weights_locked()
+        self._refresh_expects_locked()
 
     def _eta_cap(self, expect: float) -> float:
         """单步 ETA 上限：预设的 1.6 倍，至少多留 45s，避免加载慢时外推出几十分钟。"""
@@ -1150,7 +1404,7 @@ class ProgressEngine:
                 continue
             stage = row["stage"]
             done = False
-            if sid == "storyboard:generate":
+            if sid.startswith("storyboard:"):
                 done = (base / "storyboard.json").exists()
             elif sid == "screenplay:validate":
                 done = (base / "storyboard.json").exists()
