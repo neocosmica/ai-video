@@ -998,6 +998,17 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   gap: 12px;
   flex-wrap: wrap;
   flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+/* 路径单独占一行，避免挤进右侧「配乐提示」 */
+#final-meta {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .final-empty {
   position: absolute;
@@ -1114,24 +1125,26 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .cast-card {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
   margin: 0;
   padding: 0;
   border: none;
   border-radius: 0;
   background: transparent;
-  width: 148px;
-  flex: 0 0 148px;
+  width: min(100%, 300px);
+  flex: 0 1 300px;
   min-width: 0;
   position: relative;
 }
 .cast-add-card {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 148px;
-  flex: 0 0 148px;
+  width: 108px;
+  flex: 0 0 108px;
   aspect-ratio: 2 / 3;
   margin: 0;
   padding: 0;
@@ -1142,6 +1155,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   cursor: pointer;
   font: inherit;
   align-self: start;
+  gap: 0;
 }
 .cast-add-card:hover {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
@@ -1175,7 +1189,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .cast-poster {
   position: relative;
-  width: 100%;
+  width: 108px;
+  flex: 0 0 108px;
   border-radius: 10px;
   overflow: hidden;
   background: #0b0d13;
@@ -1239,11 +1254,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   background: color-mix(in srgb, var(--accent) 55%, #111);
 }
 .cast-body {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 0 2px;
+  padding: 2px 2px 0;
+  align-self: stretch;
 }
 .cast-iedit { min-width: 0; }
 .cast-iedit-display {
@@ -1291,7 +1308,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .cast-body > .cast-iedit[data-f="appearance"] .cast-appearance {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
   font-size: 12px;
   line-height: 1.45;
@@ -1575,26 +1592,32 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   min-height: 0;
   overflow: hidden;
 }
-/* 首尾帧：单格全幅，轨道横滑轮播 */
+/* 首尾帧：叠放，透明度渐变切换 */
 .shot-stills.has-end {
   display: block;
   position: relative;
 }
-.shot-stills-track {
-  display: flex;
-  width: 200%;
-  height: 100%;
-  transition: transform 0.55s cubic-bezier(0.33, 0.9, 0.32, 1);
-  will-change: transform;
-}
-.shot-stills.has-end.show-end .shot-stills-track {
-  transform: translateX(-50%);
-}
 .shot-stills.has-end .shot-still-cell {
-  flex: 0 0 50%;
-  width: 50%;
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
   min-height: 0;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+  pointer-events: none;
+}
+.shot-stills.has-end .shot-still-cell:first-child {
+  opacity: 1;
+  z-index: 1;
+}
+.shot-stills.has-end.show-end .shot-still-cell:first-child {
+  opacity: 0;
+  z-index: 0;
+}
+.shot-stills.has-end.show-end .shot-still-cell:last-child {
+  opacity: 1;
+  z-index: 1;
 }
 .shot-still-cell {
   position: relative;
@@ -1641,8 +1664,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .shot-preview:not(.has-clip).no-still .shot-stills,
 .shot-preview:not(.has-clip).no-still .shot-still-cell,
-.shot-preview:not(.has-clip).has-end .shot-stills,
-.shot-preview:not(.has-clip).has-end .shot-stills-track {
+.shot-preview:not(.has-clip).has-end .shot-stills {
   height: 100%;
 }
 .shot-preview:not(.has-clip) .shot-still {

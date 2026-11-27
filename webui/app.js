@@ -4121,8 +4121,8 @@ function castCardHtml(ch, info = {}) {
   const seedShown = castFieldShown(ch, "seed");
   const mode = voiceModeOf(ch);
   return `<div class="cast-card" data-id="${esc(ch.id || "")}">
-    <button type="button" class="ghost cast-del" title="删除角色">×</button>
     <div class="cast-poster">
+      <button type="button" class="ghost cast-del" title="删除角色">×</button>
       <div class="cast-avatar">${avatarHtml}</div>
       <button type="button" class="ghost cast-portrait-rerun" title="单跑肖像">↻ 肖像</button>
     </div>
@@ -4723,7 +4723,7 @@ function stillCellHtml(entry, tag) {
   return `<div class="shot-still-cell"><span class="shot-still-tag">${esc(tag)}</span><img class="shot-still" src="${esc(mediaUrl(entry))}" loading="lazy" alt="${esc(tag)}"></div>`;
 }
 
-const STILL_SLIDE_MS = 2400;
+const STILL_FADE_MS = 2400;
 
 function stopShotStillsSlideshow(preview) {
   if (!preview?._stillsTimer) return;
@@ -4731,7 +4731,7 @@ function stopShotStillsSlideshow(preview) {
   preview._stillsTimer = null;
 }
 
-/** 首尾帧叠放横滑：定时在「首」「尾」之间切换；悬停播视频时暂停 */
+/** 首尾帧叠放渐变：定时在「首」「尾」之间淡入淡出；悬停播视频时暂停 */
 function bindShotStillsSlideshow(preview) {
   if (!preview) return;
   stopShotStillsSlideshow(preview);
@@ -4741,7 +4741,7 @@ function bindShotStillsSlideshow(preview) {
   preview._stillsTimer = setInterval(() => {
     if (preview.classList.contains("is-hover")) return;
     stills.classList.toggle("show-end");
-  }, STILL_SLIDE_MS);
+  }, STILL_FADE_MS);
 }
 
 function renderShotCard(shot, media, reuseMap, progItems) {
@@ -4774,7 +4774,7 @@ function renderShotCard(shot, media, reuseMap, progItems) {
     end: mediaSig(endEntry),
     voice: mediaSig(voiceEntry),
     wantEnd: shotWantsEndFrame(shot),
-    stillLayout: "slide", // 首尾横滑；改布局时 bump 以强制重建预览 DOM
+    stillLayout: "fade", // 首尾渐变；改布局时 bump 以强制重建预览 DOM
   };
   // 媒体文件没变就不动 DOM：这是「视频闪 / 加载圈不停」的修复点
   if (JSON.stringify(sigs) !== JSON.stringify(card._sig || {})) {
@@ -4788,13 +4788,13 @@ function renderShotCard(shot, media, reuseMap, progItems) {
     const wantEndSlot = hasEnd || shotWantsEndFrame(shot);
     stopShotStillsSlideshow(preview);
     const stillsHtml = wantEndSlot
-      ? `<div class="shot-stills has-end"><div class="shot-stills-track">${stillCellHtml(frameEntry, "首")}${stillCellHtml(endEntry, "尾")}</div></div>`
+      ? `<div class="shot-stills has-end">${stillCellHtml(frameEntry, "首")}${stillCellHtml(endEntry, "尾")}</div>`
       : frameEntry
         ? `<div class="shot-stills"><img class="shot-still" src="${esc(frameUrl)}" loading="lazy" alt=""></div>`
         : `<div class="shot-stills"><div class="shot-still-cell is-empty"><span class="shot-still-missing">暂无静帧</span></div></div>`;
     if (clipEntry) {
       const poster = frameUrl ? ` poster="${esc(frameUrl)}"` : "";
-      // 框以视频比例为准；默认静帧（首尾定时横滑），悬停播视频
+      // 框以视频比例为准；默认静帧（首尾渐变切换），悬停播视频
       preview.classList.add("has-clip");
       preview.classList.toggle("has-end", wantEndSlot);
       preview.classList.toggle("no-still", !frameEntry && !endEntry);
