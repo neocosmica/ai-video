@@ -5,7 +5,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from pipeline.config import Settings
+from pipeline.config import Settings, settings_from_args
 from pipeline.projects import WORK_DIRNAME, artifacts_dir, artifacts_sub
 from pipeline.util import ass_escape, ass_time, ffmpeg_concat_line, load_json, resolve
 
@@ -328,7 +328,7 @@ def assemble_block_reason(story: dict, out: Path) -> str | None:
 
 
 def cmd_assemble(args: argparse.Namespace) -> None:
-    settings = Settings.load(resolve(args.config) if args.config else None)
+    settings = settings_from_args(args)
     if not settings.ffmpeg.exists() or not settings.ffprobe.exists():
         raise SystemExit("找不到 ffmpeg / ffprobe。请先运行 scripts/setup.sh")
     out = resolve(args.out)

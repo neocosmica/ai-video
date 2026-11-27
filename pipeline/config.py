@@ -16,8 +16,9 @@ class Settings:
     image_model: str = "flux2-klein-4b"
     image_quantize: int = 4
     image_steps: int = 4
+    # 静帧默认与视频同纵横比（384×640 → 3:5）；load 时还会按 video_* 再对齐一次
     image_width: int = 576
-    image_height: int = 1024
+    image_height: int = 960
     portrait_width: int = 768
     portrait_height: int = 1024
     video_model: str = "ltx-2.3-q4"
@@ -78,10 +79,30 @@ class Settings:
 
     @classmethod
     def load(cls, path: Path | None = None) -> Settings:
+        """读配置。
+
+        - ``path``：显式配置文件（``--config``）；缺省为仓库 / runtime 的 ``config.json``。
+        - 默认读取时再叠 ``~/AI短视频项目/config.json``（全项目共享的模型选择；
+          升级 App 只动 runtime，这份不会丢）。
+        显式 ``--config`` 时不做用户覆盖（整份替换语义）。
+        """
         cfg_path = path or (ROOT / "config.json")
         data: dict = {}
         if cfg_path.exists():
-            data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data.update(loaded)
+        if path is None:
+            try:
+                from pipeline.projects import user_models_config_path
+
+                overlay_path = user_models_config_path()
+                if overlay_path.exists() and overlay_path.resolve() != Path(cfg_path).resolve():
+                    over = json.loads(overlay_path.read_text(encoding="utf-8"))
+                    if isinstance(over, dict):
+                        data.update(over)
+            except (OSError, json.JSONDecodeError):
+                pass
         known = {f.name for f in cls.__dataclass_fields__.values()}
         picked = {k: v for k, v in data.items() if k in known and k != "budget_detail"}
         settings = cls(**picked)
@@ -92,6 +113,12 @@ class Settings:
         # 分辨率必须先 snap：video_frames_auto 依赖 width/height
         settings.video_width = snap(settings.video_width, 64)
         settings.video_height = snap(settings.video_height, 64)
+        # 静帧与视频同纵横比（I2V 构图一致）；长边沿用配置里较大的静帧边
+        settings.image_width, settings.image_height = still_size_matching_video(
+            settings.video_width,
+            settings.video_height,
+            long_side=max(settings.image_width, settings.image_height),
+        )
         settings.video_frames = snap_frames(settings.video_frames)
         settings.video_frames_min = snap_frames(settings.video_frames_min)
         settings.video_frames_ceiling = snap_frames(settings.video_frames_ceiling)
@@ -135,3 +162,28 @@ class Settings:
         )
         settings.budget_detail.setdefault("ffmpeg", ff_note)
         return settings
+
+
+def still_size_matching_video(
+    video_w: int,
+    video_h: int,
+    *,
+    long_side: int = 960,
+    multiple: int = 16,
+) -> tuple[int, int]:
+    """按视频纵横比算静帧宽高；长边约 ``long_side``，两边对齐 ``multiple``。"""
+    vw, vh = max(1, int(video_w)), max(1, int(video_h))
+    long_side = max(multiple, int(long_side))
+    if vh >= vw:
+        height = snap(long_side, multiple)
+        width = max(multiple, int(round(height * vw / vh / multiple)) * multiple)
+        return width, height
+    width = snap(long_side, multiple)
+    height = max(multiple, int(round(width * vh / vw / multiple)) * multiple)
+    return width, height
+
+
+def settings_from_args(args) -> Settings:
+    """CLI：``--config`` 整份替换；否则 runtime config + 用户项目根共享模型选择。"""
+    config = resolve(args.config) if getattr(args, "config", None) else None
+    return Settings.load(config)

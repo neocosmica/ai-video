@@ -13,7 +13,7 @@ apply_mirrors()
 
 from pipeline.assemble import cmd_assemble
 from pipeline.audio import cmd_audio, cmd_music
-from pipeline.config import Settings
+from pipeline.config import Settings, settings_from_args
 from pipeline.images import cmd_images
 from pipeline.projects import cmd_projects
 from pipeline.run import STAGES, cmd_produce, cmd_run
@@ -208,7 +208,7 @@ def cmd_doctor(_: argparse.Namespace) -> None:
 
 def cmd_budget(args: argparse.Namespace) -> None:
     """只读总内存配置 + 当前分辨率，打印单镜上限（不加载模型）。"""
-    settings = Settings.load(resolve(args.config) if args.config else None)
+    settings = settings_from_args(args)
     detail = settings.budget_detail
     if not detail:
         from pipeline.budget import format_budget_report, resolve_frame_cap

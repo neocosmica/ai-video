@@ -2134,11 +2134,13 @@ def _validate_skip_empty(
 # ---------------------------------------------------------------------------
 
 
-def api_models() -> dict:
-    """各阶段可选模型，以及 config.json 里当前选中的那条。"""
+def api_models(query: str = "") -> dict:
+    """各阶段可选模型，以及当前选中的那条（用户项目根共享 config）。"""
     from pipeline.backends import selection_view
     from pipeline.config import Settings
+    from pipeline.projects import ensure_user_models_config
 
+    ensure_user_models_config()
     return selection_view(Settings.load())
 
 
@@ -2149,7 +2151,9 @@ def api_models_space(data: dict | None = None) -> dict:
     from pipeline.backends.catalog import STAGE_FIELDS, STAGES, download_specs, resolve_stage_model
     from pipeline.config import Settings
     from pipeline.disk_space import plan_weight_space
+    from pipeline.projects import ensure_user_models_config
 
+    ensure_user_models_config()
     settings = Settings.load()
     raw = None
     if isinstance(data, dict):
@@ -2180,9 +2184,13 @@ def api_models_space(data: dict | None = None) -> dict:
 
 
 def api_models_save(data: dict) -> dict:
-    """把网页上的阶段选择写回 config.json。只改模型字段（及可选外部 API）。"""
+    """把网页上的阶段选择写回 ``~/AI短视频项目/config.json``（全项目共享）。
+
+    外部 API 地址/密钥仍写 runtime 全局 ``config.json``。
+    """
     from pipeline.backends import save_selection, selection_view
     from pipeline.config import Settings
+    from pipeline.projects import ensure_user_models_config, user_models_config_path
     from pipeline.util import ROOT
 
     raw = data.get("models") if isinstance(data.get("models"), dict) else data.get("selections")
@@ -2195,12 +2203,12 @@ def api_models_save(data: dict) -> dict:
     # key 省略 = 不改已有密钥；传 "" 表示清空
     if "key" in api:
         extra["api_key_value"] = "" if api.get("key") is None else str(api.get("key"))
+    models = {str(key): str(value) for key, value in raw.items()}
     try:
-        save_selection(
-            ROOT / "config.json",
-            {str(key): str(value) for key, value in raw.items()},
-            **extra,
-        )
+        ensure_user_models_config()
+        save_selection(user_models_config_path(), models)
+        if extra:
+            save_selection(ROOT / "config.json", {}, **extra)
     except SystemExit as exc:
         raise ValueError(str(exc)) from exc
     return selection_view(Settings.load())
@@ -2227,7 +2235,9 @@ def api_models_unused(data: dict | None = None, *, delete: bool = False) -> dict
     """列出 hub 里的全部模型。``delete`` 为真时只删请求里点名的仓库。"""
     from pipeline.config import Settings
     from pipeline.model_cache import delete_selected_caches, list_hub_caches
+    from pipeline.projects import ensure_user_models_config
 
+    ensure_user_models_config()
     settings = Settings.load()
     keep = _model_keep(data)
     if not delete:
@@ -2402,7 +2412,7 @@ class _Handler(BaseHTTPRequestHandler):
             elif path == "/api/budget":
                 self._json(budget_info())
             elif path == "/api/models":
-                self._json(api_models())
+                self._json(api_models(query))
             elif path == "/api/models/unused":
                 self._json(api_models_unused())
             elif path == "/api/models/space":

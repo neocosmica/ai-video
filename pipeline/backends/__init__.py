@@ -340,7 +340,10 @@ def save_selection(
     api_base: str | None = None,
     api_key_value: str | None = None,
 ) -> None:
-    """把阶段选择写回 config.json。只改模型字段（及可选的外部 API 字段），其它键原样保留。"""
+    """把阶段选择写回指定 config.json。只改模型字段（及可选的外部 API 字段），其它键原样保留。
+
+    模型选择默认写 ``~/AI短视频项目/config.json``（全项目共享）；外部 API 密钥仍写 runtime 全局配置。
+    """
     if not selections and api_base is None and api_key_value is None:
         raise SystemExit("没有要保存的模型选择")
     data: dict[str, Any] = {}

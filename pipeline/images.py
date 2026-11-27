@@ -7,7 +7,7 @@ import os
 import sys
 
 from pipeline.backends import open_images
-from pipeline.config import Settings
+from pipeline.config import Settings, settings_from_args
 from pipeline.mirrors import apply_mirrors
 from pipeline.motion import (
     end_edit_prompt,
@@ -296,7 +296,7 @@ def run_end_frames(story: dict, out: Path, settings: Settings, only: str | None,
 
 
 def cmd_images(args: argparse.Namespace) -> None:
-    settings = Settings.load(resolve(args.config) if args.config else None)
+    settings = settings_from_args(args)
     ensure_runtime_layout()
     out = resolve(args.out)
     story_path = out / "storyboard.json"

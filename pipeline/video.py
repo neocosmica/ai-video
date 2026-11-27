@@ -8,13 +8,14 @@ from pathlib import Path
 
 from pipeline.audio import pad_wav_to_duration
 from pipeline.backends import open_video
-from pipeline.config import Settings
+from pipeline.config import Settings, settings_from_args
 from pipeline.projects import artifacts_sub
 from pipeline.runtime import ensure_runtime_layout, ltx_python, preflight
 from pipeline.motion import (
     end_frame_path,
     start_frame_path,
     video_conditioning,
+    wants_end_frame,
 )
 from pipeline.util import dump_json, load_json, resolve, snap, snap_frames
 
@@ -108,7 +109,7 @@ def _wait_memory_headroom(min_free_pct: float = 25.0, timeout_s: float = 90.0) -
 
 
 def cmd_videos(args: argparse.Namespace) -> None:
-    settings = Settings.load(resolve(args.config) if args.config else None)
+    settings = settings_from_args(args)
     if not settings.ltx_dir.exists():
         raise SystemExit(f"还没有视频模型代码：{settings.ltx_dir}。请先运行 scripts/setup.sh")
     from pipeline.media_bins import binary_runnable
@@ -142,8 +143,9 @@ def cmd_videos(args: argparse.Namespace) -> None:
         if wanted and shot["id"] not in wanted:
             continue
         image = start_frame_path(frames_dir, shot)
+        # 尾帧只给 dynamic；normal/subtle 忽略磁盘上残留的 *_end.png
         end_image = end_frame_path(frames_dir, shot)
-        if not end_image.exists():
+        if not (wants_end_frame(shot) and end_image.exists()):
             end_image = None
         cond = video_conditioning(shot, has_end_frame=bool(end_image))
         dest = clips / f"{shot['id']}.mp4"
@@ -272,6 +274,8 @@ def cmd_videos(args: argparse.Namespace) -> None:
         shot["motion_level"] = cond.motion_level
         if end_image is not None:
             shot["end_frame"] = str(end_image)
+        else:
+            shot.pop("end_frame", None)
     dump_json(story_path, story)
     if failures:
         raise SystemExit(f"有 {failures} 个镜头没有生成。成功的镜头仍会在合成阶段用上。")

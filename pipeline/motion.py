@@ -193,17 +193,7 @@ def video_conditioning(shot: dict, *, has_end_frame: bool) -> VideoConditioning:
             use_end_frame=False,
         )
     if level == "normal":
-        # normal 若已有真尾帧，轻用尾锚；否则只松首帧
-        if has_end_frame:
-            return VideoConditioning(
-                motion_level=level,
-                start_strength=0.85,
-                start_binding="replace",
-                end_strength=0.5,
-                end_binding="guide",
-                denoise_plan=(8, 3),
-                use_end_frame=True,
-            )
+        # 只松首帧；即便磁盘上残留 _end.png 也不塞进 LTX（尾帧仅 dynamic）
         return VideoConditioning(
             motion_level=level,
             start_strength=0.85,
@@ -293,3 +283,6 @@ def selftest_motion() -> None:
     assert cond.use_end_frame and cond.start_binding == "guide" and cond.denoise_plan == (12, 4)
     cond2 = video_conditioning(subtle, has_end_frame=False)
     assert cond2.start_strength == 1.0 and not cond2.use_end_frame
+    # normal 即便有残留尾帧文件也不用
+    cond_n = video_conditioning(tagged, has_end_frame=True)
+    assert not cond_n.use_end_frame and cond_n.end_strength is None

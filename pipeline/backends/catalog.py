@@ -940,3 +940,48 @@ def selftest_catalog() -> None:
         assert resolve_stage_model("video", loaded.video_model).repo == "dgrauet/ltx-2.3-mlx-q8"
         assert resolve_stage_model("storyboard", loaded.llm_model).runtime == "openai"
         assert loaded.llm_api_base == "https://api.deepseek.com/v1"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "config.json").write_text(
+            json.dumps(
+                {
+                    "video_model": "ltx-2.3-q4",
+                    "music_model": "musicgen-small",
+                    "image_width": 576,
+                }
+            ),
+            encoding="utf-8",
+        )
+        user_root = root / "AI短视频项目"
+        user_root.mkdir()
+        (user_root / "config.json").write_text(
+            json.dumps({"video_model": "ltx-2.5-q4", "tts_model": "qwen3-tts-1.7b-customvoice-8bit"}),
+            encoding="utf-8",
+        )
+        import os
+
+        import pipeline.config as cfg_mod
+        import pipeline.projects as proj_mod
+
+        old_root = cfg_mod.ROOT
+        old_env = os.environ.get("NOVEL_VIDEO_PROJECTS")
+        old_migrate = proj_mod._MIGRATE_DONE
+        try:
+            cfg_mod.ROOT = root
+            os.environ["NOVEL_VIDEO_PROJECTS"] = str(user_root)
+            proj_mod._MIGRATE_DONE = True
+            only = Settings.load(root / "config.json")
+            assert only.video_model == "ltx-2.3-q4"
+            over = Settings.load()
+            assert over.video_model == "ltx-2.5-q4"
+            assert over.music_model == "musicgen-small"
+            assert over.tts_model == "qwen3-tts-1.7b-customvoice-8bit"
+            assert over.image_width == 576
+        finally:
+            cfg_mod.ROOT = old_root
+            proj_mod._MIGRATE_DONE = old_migrate
+            if old_env is None:
+                os.environ.pop("NOVEL_VIDEO_PROJECTS", None)
+            else:
+                os.environ["NOVEL_VIDEO_PROJECTS"] = old_env

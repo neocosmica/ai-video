@@ -18,7 +18,7 @@ import re
 import shutil
 from pathlib import Path
 
-from pipeline.config import Settings
+from pipeline.config import Settings, settings_from_args
 from pipeline.motion import infer_motion_level, normalize_motion_level
 from pipeline.util import dump_json, has_cjk, load_json, resolve, snap_frames, stable_seed
 
@@ -52,7 +52,7 @@ SCHEMA_HINT = """分镜可由本机 LLM 从小说生成，也可手写/Agent 写
       "location": "地点",
       "image_prompt": "中文画面：景别、地点、动作、光线，不要写对白字",
       "motion_prompt": "English camera/motion only",
-      "motion_level": "subtle|normal|dynamic（可省略，会按对白/动作推断）",
+      "motion_level": "subtle|normal|dynamic（分镜生成时写入；缺省则规范化时补全）",
       "end_image_prompt": "动作镜终点姿势（中文；同机位写手脚/门位移，勿写换景走进室内；可省略）",
       "speaker": "说话人中文名，没有就空",
       "dialogue": "对白，没有就空",
@@ -462,7 +462,7 @@ def validate_or_explain(
 
 
 def cmd_screenplay(args: argparse.Namespace) -> None:
-    settings = Settings.load(resolve(args.config) if args.config else None)
+    settings = settings_from_args(args)
     if args.max_shots:
         settings.max_shots = args.max_shots
     out = resolve(args.out)

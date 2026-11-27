@@ -36,6 +36,7 @@ novel.txt → budget → storyboard（本机 LLM）→ screenplay --strict → �
 | 项目文件夹 | `~/AI短视频项目/<片名>/` |
 | 小说 | `~/AI短视频项目/<片名>/novel.txt` |
 | 分镜 | `~/AI短视频项目/<片名>/storyboard.json` |
+| 模型选择 | `~/AI短视频项目/config.json`（全项目共享；升级 App 不丢） |
 | 成片 | `~/AI短视频项目/<片名>/final.mp4` |
 | 过程产物 | `~/AI短视频项目/<片名>/work/`（帧、片段、配音、日志；脚本自动管理） |
 

@@ -2792,8 +2792,11 @@ function shotFieldShown(shot, key, placeholder) {
     };
   }
   const raw = shotFieldRaw(shot, key).trim();
+  if (key === "motion_level") {
+    const level = MOTION_LEVEL_OPTIONS.some((o) => o.value === raw) ? raw : "normal";
+    return { text: motionLevelLabel(level), empty: false };
+  }
   if (!raw) return { text: placeholder || "点击选择", empty: true };
-  if (key === "motion_level") return { text: motionLevelLabel(raw), empty: false };
   return { text: raw, empty: false };
 }
 
@@ -2806,10 +2809,13 @@ function fillSelectOptions(select, key, shot) {
       `<option value="${esc(e)}"${e === cur ? " selected" : ""}>${esc(e)}</option>`
     ).join("");
   } else if (key === "motion_level") {
-    html = `<option value="">（自动推断）</option>`;
-    html += MOTION_LEVEL_OPTIONS.map((o) =>
-      `<option value="${esc(o.value)}"${o.value === cur ? " selected" : ""}>${esc(o.label)}</option>`
+    const level = MOTION_LEVEL_OPTIONS.some((o) => o.value === cur) ? cur : "normal";
+    html = MOTION_LEVEL_OPTIONS.map((o) =>
+      `<option value="${esc(o.value)}"${o.value === level ? " selected" : ""}>${esc(o.label)}</option>`
     ).join("");
+    select.innerHTML = html;
+    select.value = level;
+    return;
   } else if (key === "speaker") {
     const names = [...new Set(storyCharacters().map(characterLabel).filter(Boolean))];
     html += names.map((n) =>
@@ -3010,10 +3016,10 @@ async function commitShotField(wrap, card, { cancel = false } = {}) {
     }
   } else if (key === "motion_level") {
     const nextRaw = String(input.value || "").trim();
+    const next = MOTION_LEVEL_OPTIONS.some((o) => o.value === nextRaw) ? nextRaw : "normal";
     const prev = String(shot.motion_level || "").trim();
-    if (nextRaw !== prev) {
-      if (!nextRaw) delete shot.motion_level;
-      else shot.motion_level = nextRaw;
+    if (next !== prev) {
+      shot.motion_level = next;
       changed = true;
     }
   } else {
@@ -4783,9 +4789,10 @@ function renderShotCard(shot, media, reuseMap, progItems) {
     card._hasEnd = !!endEntry;
     const preview = $(".shot-preview", card);
     const audioEl = $(".shot-audio", card);
-    const hasEnd = !!endEntry;
     const frameUrl = frameEntry ? mediaUrl(frameEntry) : "";
-    const wantEndSlot = hasEnd || shotWantsEndFrame(shot);
+    // 尾帧格只跟运动档位：仅 dynamic（与 pipeline.motion.wants_end_frame 一致）
+    // 磁盘残留 *_end.png 在非 dynamic 时不展示、不轮播
+    const wantEndSlot = shotWantsEndFrame(shot);
     stopShotStillsSlideshow(preview);
     const stillsHtml = wantEndSlot
       ? `<div class="shot-stills has-end">${stillCellHtml(frameEntry, "首")}${stillCellHtml(endEntry, "尾")}</div>`
@@ -4797,17 +4804,17 @@ function renderShotCard(shot, media, reuseMap, progItems) {
       // 框以视频比例为准；默认静帧（首尾渐变切换），悬停播视频
       preview.classList.add("has-clip");
       preview.classList.toggle("has-end", wantEndSlot);
-      preview.classList.toggle("no-still", !frameEntry && !endEntry);
+      preview.classList.toggle("no-still", !frameEntry);
       preview.classList.remove("is-hover");
       preview.style.removeProperty("aspect-ratio");
       preview.innerHTML = `${stillsHtml}<video class="shot-clip" src="${esc(mediaUrl(clipEntry))}"${poster} muted preload="metadata" controls playsinline></video>${
-        frameEntry || endEntry ? `<span class="play-badge" aria-hidden="true">▶</span>` : ""
+        frameEntry || (wantEndSlot && endEntry) ? `<span class="play-badge" aria-hidden="true">▶</span>` : ""
       }`;
       const clipEl = $(".shot-clip", preview);
       syncShotPreviewAspect(preview, clipEl);
       bindShotPreviewHover(preview);
       bindShotStillsSlideshow(preview);
-    } else if (frameEntry || endEntry) {
+    } else if (frameEntry || (wantEndSlot && endEntry)) {
       preview.classList.remove("has-clip", "no-still", "is-hover");
       preview.classList.toggle("has-end", wantEndSlot);
       preview.style.removeProperty("aspect-ratio");
@@ -5177,6 +5184,10 @@ async function loadBudget() {
   try {
     const b = await api("/api/budget");
     if (b.fps) state.fps = Number(b.fps) || 24;
+    const m = String(b.resolution || "").match(/^(\d+)\s*[x×]\s*(\d+)$/i);
+    if (m) {
+      document.documentElement.style.setProperty("--frame-aspect", `${m[1]} / ${m[2]}`);
+    }
     $("#budget-info").textContent =
       `单镜上限 ${b.frames} 帧 ≈ ${b.seconds}s · 台词额度约 ${b.dialogue_chars} 字/镜（${b.total_gib} GB 内存，${b.resolution}@${b.fps}fps）`;
   } catch {

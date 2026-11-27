@@ -13,6 +13,8 @@
   --run: #5b8cff;
   --scroll-thumb: #3a4158;
   --scroll-thumb-hover: #525a75;
+  /* 与视频分辨率同纵横比；loadBudget 会按 /api/budget 的 resolution 覆盖 */
+  --frame-aspect: 3 / 5;
 }
 
 * { box-sizing: border-box; }
@@ -833,7 +835,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   background: #05060a;
   border-right: 1px solid var(--border);
   overflow: hidden;
-  aspect-ratio: 9 / 16;
+  aspect-ratio: var(--frame-aspect);
 }
 .movie-poster.has-video {
   aspect-ratio: auto;
@@ -1579,7 +1581,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   line-height: 1;
 }
 .shot-preview {
-  aspect-ratio: 9 / 16;
+  aspect-ratio: var(--frame-aspect);
   background: #0b0d13;
   position: relative;
   overflow: hidden;
@@ -1654,13 +1656,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   pointer-events: none;
 }
 .shot-still-missing { opacity: 0.7; }
-/* 仅静帧：有图跟图片比例；无图 / 首尾轮播保持 9:16 */
+/* 仅静帧：有图跟图片比例；无图 / 首尾轮播跟视频纵横比 */
 .shot-preview:not(.has-clip) {
   aspect-ratio: auto;
 }
 .shot-preview:not(.has-clip).no-still,
 .shot-preview:not(.has-clip).has-end {
-  aspect-ratio: 9 / 16;
+  aspect-ratio: var(--frame-aspect);
 }
 .shot-preview:not(.has-clip).no-still .shot-stills,
 .shot-preview:not(.has-clip).no-still .shot-still-cell,

@@ -1,6 +1,7 @@
 """项目目录约定：每部短片一个独立文件夹，与它相关的内容都放在这个文件夹里。
 
     ~/AI短视频项目/
+      config.json         # 全项目共享的模型选择（升级 App 不丢）
       demo/
         project.json      # 项目元数据（新建时生成）
         novel.txt         # 小说原文
@@ -103,6 +104,28 @@ def novel_path(name: str) -> Path:
 
 def storyboard_path(name: str) -> Path:
     return project_dir(name) / "storyboard.json"
+
+
+def user_models_config_path() -> Path:
+    """全项目共享的模型选择：``~/AI短视频项目/config.json``（升级 App 不丢）。"""
+    return projects_dir() / "config.json"
+
+
+def ensure_user_models_config() -> Path:
+    """根目录还没有共享 ``config.json`` 时，从 runtime 全局配置拷一份模型字段。"""
+    from pipeline.backends.catalog import STAGE_FIELDS
+    from pipeline.config import Settings
+    from pipeline.util import ROOT
+
+    path = user_models_config_path()
+    if path.exists():
+        return path
+    # 只读 runtime 全局，避免叠尚不存在的用户文件
+    root_cfg = ROOT / "config.json"
+    settings = Settings.load(root_cfg if root_cfg.exists() else None)
+    data = {field: getattr(settings, field) for field in STAGE_FIELDS.values()}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
 
 
 def legacy_repo_projects_dir() -> Path:

@@ -4,7 +4,7 @@
   "image_quantize": 4,
   "image_steps": 4,
   "image_width": 576,
-  "image_height": 1024,
+  "image_height": 960,
   "portrait_width": 768,
   "portrait_height": 1024,
   "video_model": "ltx-2.5-q4",

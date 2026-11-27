@@ -14,8 +14,9 @@ from typing import Any
 
 from pipeline.backends import open_storyboard
 from pipeline.backends.catalog import default_model
-from pipeline.config import Settings
+from pipeline.config import Settings, settings_from_args
 from pipeline.dialogue import plan_segments
+from pipeline.motion import infer_motion_level, normalize_motion_level
 from pipeline.screenplay import (
     count_spoken_chars,
     dialogue_char_limit,
@@ -280,7 +281,7 @@ def _step_enrich_batch(
 约束：
 - image_prompt 中文：景别/地点/动作/光线；人脸清晰；有对白时嘴微张；每镜换景别或角度
 - motion_prompt 必须英文
-- motion_level：subtle（对白近景）/ normal（空镜轻运镜）/ dynamic（明确肢体或镜头动作）
+- motion_level 必填其一：subtle（对白近景）/ normal（空镜轻运镜）/ dynamic（明确肢体或镜头动作）
 - 动作镜（dynamic）必须写 end_image_prompt：同一机位/景别，只写终点姿势差；禁止「已走进室内换景」；对白近景可省略 end_image_prompt
 - 外貌只取角色卡与原文可见特征
 
@@ -670,12 +671,14 @@ def _polish_fields(data: dict, *, title_fallback: str) -> dict:
             "dialogue": str(raw.get("dialogue") or "").strip(),
             "emotion": str(raw.get("emotion") or ("calm" if raw.get("dialogue") else "")).strip(),
         }
-        level = str(raw.get("motion_level") or "").strip().lower()
-        if level in {"subtle", "normal", "dynamic"}:
-            shot["motion_level"] = level
         end_prompt = str(raw.get("end_image_prompt") or "").strip()
         if end_prompt:
             shot["end_image_prompt"] = end_prompt
+        level = normalize_motion_level(raw.get("motion_level"))
+        if not level:
+            # 分镜生成时定档：模型漏写则按对白/动作词/终点姿势推断
+            level = infer_motion_level({**shot, "end_image_prompt": end_prompt})
+        shot["motion_level"] = level
         if not shot["emotion"]:
             shot.pop("emotion", None)
         shots_out.append(shot)
@@ -758,7 +761,7 @@ def generate_storyboard_dict(
 
 
 def cmd_storyboard(args: argparse.Namespace) -> None:
-    settings = Settings.load(resolve(args.config) if args.config else None)
+    settings = settings_from_args(args)
     if args.max_shots:
         settings.max_shots = args.max_shots
     out = resolve(args.out)
